@@ -1,0 +1,10 @@
+Third-party files used for on-device card scanning
+
+scan-ort.js, scan-ort-wasm.mjs, scan-ort-wasm.wasm
+  ONNX Runtime Web 1.31.1, Copyright (c) Microsoft Corporation, MIT License
+  https://github.com/microsoft/onnxruntime
+
+scan-find.onnx, scan-read.onnx
+  PP-OCRv4 mobile models, Copyright (c) PaddlePaddle Authors, Apache License 2.0
+  https://github.com/PaddlePaddle/PaddleOCR
+  ONNX conversion distributed in @gutenye/ocr-models 1.4.2 (MIT License)

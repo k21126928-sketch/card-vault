@@ -35,6 +35,13 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--main);outline-o
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:7px;width:max-content;max-width:calc(100vw - 32px);display:flex;gap:12px;align-items:center}
 #toast button{color:inherit;border-color:currentColor;flex:none}
 .line button{flex:none}
+#scan{position:fixed;inset:0;z-index:5;background:#0c1210;color:#fff;overflow:auto;padding:20px 16px;display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center}
+#scan>*{width:100%;max-width:480px;margin:0}#scan h2{font-size:20px}
+#view{position:relative;aspect-ratio:1;border-radius:12px;overflow:hidden;background:#000}
+#video{width:100%;height:100%;object-fit:cover;display:block}
+#view::after{content:"";position:absolute;inset:18.5% 4%;border:3px solid #fff;border-radius:14px;opacity:.75;pointer-events:none}
+#scan .found{font-size:18px;font-variant-numeric:tabular-nums;text-align:left}#scan .found div{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #3a4742}
+#scan button{color:#fff;border-color:#74857e;flex:1}#scan button.main{background:#6fcaa6;border-color:#6fcaa6;color:#0d1f18}#scan button:disabled{opacity:.45}
 </style>
 </head>
 <body>
@@ -58,16 +65,18 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--main);outline-o
   <div class="row gap"><input class="grow" style="width:auto;margin:0" id="search" type="search" aria-label="카드 검색" placeholder="카드 이름, 카드사, 메모 검색" autocomplete="off"><button class="main" id="add">카드 추가</button></div>
   <form id="edit" class="panel" autocomplete="off" hidden>
     <h2 id="editTitle"></h2>
+    <button type="button" id="scanBtn" class="main gap" style="width:100%">카드 찍어서 입력</button>
+    <p class="sub">카드번호와 유효기간을 채웁니다. 사진은 저장하거나 전송하지 않습니다. 처음 한 번만 인식 파일 약 30MB를 받으니 와이파이를 권합니다.</p>
     <div class="two">
-      <label>카드 이름<input id="fName" maxlength="40" placeholder="예: 생활비 카드"></label>
-      <label>카드사<input id="fIssuer" maxlength="30" placeholder="예: 신한"></label>
+      <label>카드 이름 (선택)<input id="fName" maxlength="40" placeholder="예: 생활비 카드"></label>
+      <label>카드사 (선택)<input id="fIssuer" maxlength="30" placeholder="예: 신한"></label>
     </div>
     <label>카드번호<input id="fNumber" inputmode="numeric" maxlength="25"></label>
     <div class="two">
       <label>유효기간 (월/년)<input id="fExp" inputmode="numeric" maxlength="5" placeholder="MM/YY"></label>
-      <label>CVC<input id="fCvc" inputmode="numeric" maxlength="4"></label>
+      <label>CVC (직접 입력)<input id="fCvc" inputmode="numeric" maxlength="4"></label>
     </div>
-    <label>메모<input id="fMemo" maxlength="200" placeholder="예: 결제일 14일, 고객센터 번호"></label>
+    <label>메모 (선택)<input id="fMemo" maxlength="200" placeholder="예: 결제일 14일, 고객센터 번호"></label>
     <p class="err" id="editErr" role="alert"></p>
     <div class="row"><button class="main">저장</button><button type="button" id="cancel">취소</button></div>
   </form>
@@ -84,6 +93,14 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--main);outline-o
   </div>
 </section>
 </main>
+<section id="scan" role="dialog" aria-modal="true" aria-labelledby="scanTitle" hidden>
+  <h2 id="scanTitle">카드 찍기</h2>
+  <div id="view"><video id="video" muted playsinline></video></div>
+  <p id="scanMsg" role="status"></p>
+  <div class="found"><div><span>카드번호</span><span id="sNum"></span></div><div><span>유효기간</span><span id="sExp"></span></div></div>
+  <div class="row"><button type="button" id="zoom" hidden></button><button type="button" id="torch" aria-pressed="false" hidden>조명 켜기</button></div>
+  <div class="row"><button type="button" id="scanStop">닫기</button><button type="button" id="scanUse" class="main" disabled>이대로 넣기</button></div>
+</section>
 <div id="toast" role="status" hidden></div>
 <script>
 'use strict';
@@ -180,16 +197,68 @@ async function clip(v,lab){
 function openEdit(c){editing=c||null;$('editTitle').textContent=c?'카드 수정':'카드 추가';
   $('fName').value=c?.name||'';$('fIssuer').value=c?.issuer||'';$('fNumber').value=c?fmt(c.number):'';$('fExp').value=c?.exp||'';$('fCvc').value=c?.cvc||'';$('fMemo').value=c?.memo||'';
   $('editErr').textContent='';$('edit').hidden=false;$('edit').scrollIntoView({block:'center'});$('fName').focus()}
-function closeEdit(){warned='';editing=null;$('edit').reset();$('edit').hidden=true}
+function closeEdit(){stopScan();warned='';editing=null;$('edit').reset();$('edit').hidden=true}
 $('add').onclick=()=>openEdit();$('cancel').onclick=closeEdit;
 $('fNumber').onblur=()=>$('fNumber').value=fmt($('fNumber').value.replace(/\D/g,''));
 $('fExp').oninput=e=>{let d=$('fExp').value.replace(/\D/g,'').slice(0,4);$('fExp').value=d.length>2?d.slice(0,2)+'/'+d.slice(2):d};
+// 카드 찍기: 화면 속 장면을 이 기기 안에서만 읽는다. 같은 값이 두 번 읽혀야 받아들인다.
+let worker=null,engine=false,cam=null,run=0,votes,found;
+const say=m=>$('scanMsg').textContent=m;
+function stopScan(){run++;cam?.getTracks().forEach(t=>t.stop());cam=null;$('video').srcObject=null;$('scan').hidden=true}
+function showFound(){$('sNum').textContent=found.number?fmt(found.number):'찾는 중';$('sExp').textContent=found.exp||'찾는 중';$('scanUse').disabled=!found.number&&!found.exp}
+function vote(k,v){if(!v||found[k])return;const id=k+v;votes[id]=(votes[id]||0)+1;if(votes[id]>1){found[k]=v;navigator.vibrate?.(40)}}
+function useScan(){
+  const f=found;stopScan();
+  if(f.number)$('fNumber').value=fmt(f.number);if(f.exp)$('fExp').value=f.exp;
+  $('fCvc').focus();toast('카드와 맞는지 확인하고 CVC를 직접 넣어 주세요.');
+}
+async function nextFrame(my){
+  const v=$('video');
+  if(my!==run)return;
+  if(!engine||v.readyState<2)return setTimeout(nextFrame,150,my);
+  const n=Math.min(v.videoWidth,v.videoHeight),o=Math.min(n,1280);
+  try{const img=await createImageBitmap(v,(v.videoWidth-n)/2,(v.videoHeight-n)/2,n,n,{resizeWidth:o,resizeHeight:o,resizeQuality:'medium'});
+    if(my!==run)return img.close();
+    worker.postMessage({type:'scan',id:my,img},[img])}
+  catch(e){setTimeout(nextFrame,300,my)}
+}
+function startEngine(){
+  if(worker)return;
+  const broken=()=>{worker?.terminate();worker=null;engine=false;if(!$('scan').hidden)say('인식 기능을 불러오지 못했습니다. 인터넷 연결을 확인하고 닫았다가 다시 눌러 주세요.')};
+  worker=new Worker('scan-worker.js');
+  worker.onerror=broken;
+  worker.onmessage=({data:d})=>{
+    if(d.type==='progress'){if(!engine)say(d.part<1?`인식 기능 준비 중 ${Math.round(d.part*100)}%`:'인식 기능을 켜는 중입니다.')}
+    else if(d.type==='ready'){engine=true;guide()}
+    else if(d.type==='error')broken();
+    else if(d.id===run){vote('number',d.number);vote('exp',d.exp);showFound();if(found.number&&found.exp)return useScan();guide();setTimeout(nextFrame,60,run)}
+  };
+  worker.postMessage({type:'init'});
+}
+function guide(){say(!found.number&&!found.exp?'카드를 네모 안에 꽉 차게 비춰 주세요. 흐리면 조금 멀리 떼고, 빛이 비치면 살짝 기울이세요.':found.number?'번호를 찾았습니다. 유효기간이 다른 면에 있으면 뒤집어 비춰 주세요.':'유효기간을 찾았습니다. 번호가 다른 면에 있으면 뒤집어 비춰 주세요.')}
+async function startScan(){
+  stopScan();const my=run;votes={};found={number:null,exp:null};showFound();$('zoom').hidden=$('torch').hidden=true;
+  $('scan').hidden=false;say('카메라를 켜는 중입니다.');$('scanStop').focus();
+  let st;
+  try{st=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:2560},height:{ideal:1440}}})}
+  catch(e){if(my===run)say(e.name==='NotAllowedError'?'카메라 권한이 꺼져 있습니다. 크롬의 이 사이트 설정에서 카메라를 허용한 뒤 다시 눌러 주세요.':'카메라를 켤 수 없습니다. 다른 앱이 카메라를 쓰고 있는지 확인해 주세요.');return}
+  if(my!==run)return st.getTracks().forEach(t=>t.stop());
+  cam=st;$('video').srcObject=st;$('video').play().catch(()=>{});
+  const t=st.getVideoTracks()[0],cap=t.getCapabilities?.()||{};
+  if(cap.zoom?.max>=2){let z=0;const set=async()=>{z=z===2?1:2;$('zoom').textContent=z===2?'1배로 보기':'2배로 보기';try{await t.applyConstraints({advanced:[{zoom:Math.max(cap.zoom.min,z)}]})}catch(e){}};$('zoom').onclick=set;$('zoom').hidden=false;set()}
+  if(cap.torch){let on=false;$('torch').textContent='조명 켜기';$('torch').onclick=async()=>{on=!on;try{await t.applyConstraints({advanced:[{torch:on}]});$('torch').textContent=on?'조명 끄기':'조명 켜기';$('torch').setAttribute('aria-pressed',on)}catch(e){on=!on}};$('torch').hidden=false}
+  if(engine)guide();else say('인식 기능 준비 중입니다.');
+  startEngine();nextFrame(my);
+}
+$('scanBtn').onclick=startScan;$('scanStop').onclick=stopScan;$('scanUse').onclick=useScan;
+addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('scan').hidden)stopScan()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&!$('scan').hidden)stopScan()});
+
 let warned='';
 const luhn=n=>[...n].reverse().reduce((s,d,i)=>{d=+d;if(i%2){d*=2;if(d>9)d-=9}return s+d},0)%10===0;
 $('edit').onsubmit=async e=>{
   e.preventDefault();const g=i=>$(i).value.trim(),err=m=>$('editErr').textContent=m;
-  const c={id:editing?.id||crypto.randomUUID(),name:g('fName')||g('fIssuer'),issuer:g('fIssuer'),number:g('fNumber').replace(/\D/g,''),exp:g('fExp'),cvc:g('fCvc'),memo:g('fMemo')};
-  if(!c.name)return err('카드 이름이나 카드사를 적어 주세요.');
+  const c={id:editing?.id||crypto.randomUUID(),name:g('fName')||g('fIssuer')||'카드 '+g('fNumber').replace(/\D/g,'').slice(-4),issuer:g('fIssuer'),number:g('fNumber').replace(/\D/g,''),exp:g('fExp'),cvc:g('fCvc'),memo:g('fMemo')};
   if(c.number.length<14||c.number.length>19)return err('카드번호 자릿수를 확인해 주세요.');
   if(c.exp&&!/^(0[1-9]|1[0-2])\/\d\d$/.test(c.exp))return err('유효기간은 월/년 순서로 적어 주세요. 예: 08/29');
   if(c.cvc&&!/^\d{3,4}$/.test(c.cvc))return err('CVC는 숫자 3~4자리입니다.');
