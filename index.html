@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>내 카드 보관함</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="theme-color" content="#17634a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f3f5f4,#121715);--panel:light-dark(#fff,#1c2320);--ink:light-dark(#17211d,#e8eeeb);--sub:light-dark(#5b6963,#9fada6);--line:light-dark(#d5dcd8,#35403b);--main:light-dark(#17634a,#6fcaa6);--on:light-dark(#fff,#0d1f18);--bad:light-dark(#b3261e,#ff9a92)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Malgun Gothic","Apple SD Gothic Neo",sans-serif;word-break:keep-all}
+main{max-width:760px;margin:0 auto;padding:32px 16px 80px}
+h1{font-size:24px;margin:0 0 4px}h2{font-size:18px;margin:0}
+p{margin:6px 0}.sub{color:var(--sub);font-size:14px}.err{color:var(--bad);min-height:24px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:20px;margin-top:16px}
+#lock{max-width:440px;margin:8vh auto 0}
+label{display:block;font-size:14px;color:var(--sub);margin-top:12px}
+input{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:10px 12px;margin-top:4px}
+button{font:inherit;font-size:15px;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:7px;padding:8px 14px;min-height:44px;cursor:pointer}
+button.main{background:var(--main);border-color:var(--main);color:var(--on);font-weight:700}
+button:focus-visible,input:focus-visible{outline:2px solid var(--main);outline-offset:2px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.gap{margin-top:16px}.grow{flex:1;min-width:180px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+.head{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}
+.line{display:flex;align-items:center;gap:12px;border-top:1px solid var(--line);padding:8px 0;margin-top:8px}
+.line+.line{margin-top:0}.line span:first-child{width:72px;color:var(--sub);font-size:14px;flex:none}
+.val{flex:1;font-size:18px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:7px;width:max-content;max-width:calc(100vw - 32px);display:flex;gap:12px;align-items:center}
+#toast button{color:inherit;border-color:currentColor;flex:none}
+.line button{flex:none}
+</style>
+</head>
+<body>
+<main>
+<section id="lock" class="panel">
+  <h1>내 카드 보관함</h1>
+  <p class="sub" id="lockInfo"></p>
+  <form id="lockForm">
+    <label>마스터 비밀번호<input type="password" id="pw" autocomplete="off"></label>
+    <label id="pw2Wrap">한 번 더 입력<input type="password" id="pw2" autocomplete="off"></label>
+    <p class="err" id="lockErr" role="alert"></p>
+    <div class="row"><button class="main" id="lockBtn">열기</button><button type="button" id="restore">백업 파일 불러오기</button></div>
+    <p class="gap"><button type="button" id="wipeAll">비밀번호를 잊었어요: 모두 지우고 새로 만들기</button></p>
+  </form>
+  <input type="file" id="file" accept=".json" hidden>
+</section>
+
+<section id="app" hidden>
+  <div class="head"><h1>내 카드 보관함</h1><button id="lockNow">잠그기</button></div>
+  <p class="sub">3분 동안 쓰지 않으면 자동으로 잠깁니다.</p>
+  <div class="row gap"><input class="grow" style="width:auto;margin:0" id="search" type="search" aria-label="카드 검색" placeholder="카드 이름, 카드사, 메모 검색" autocomplete="off"><button class="main" id="add">카드 추가</button></div>
+  <form id="edit" class="panel" autocomplete="off" hidden>
+    <h2 id="editTitle"></h2>
+    <div class="two">
+      <label>카드 이름<input id="fName" maxlength="40" placeholder="예: 생활비 카드"></label>
+      <label>카드사<input id="fIssuer" maxlength="30" placeholder="예: 신한"></label>
+    </div>
+    <label>카드번호<input id="fNumber" inputmode="numeric" maxlength="25"></label>
+    <div class="two">
+      <label>유효기간 (월/년)<input id="fExp" inputmode="numeric" maxlength="5" placeholder="MM/YY"></label>
+      <label>CVC<input id="fCvc" inputmode="numeric" maxlength="4"></label>
+    </div>
+    <label>메모<input id="fMemo" maxlength="200" placeholder="예: 결제일 14일, 고객센터 번호"></label>
+    <p class="err" id="editErr" role="alert"></p>
+    <div class="row"><button class="main">저장</button><button type="button" id="cancel">취소</button></div>
+  </form>
+  <div id="list"></div>
+  <div class="panel">
+    <h2>백업</h2>
+    <p class="sub" id="backupInfo"></p>
+    <div class="row gap"><button id="backup">백업 파일 저장</button><button id="chg">마스터 비밀번호 변경</button></div>
+    <form id="chgForm" hidden>
+      <label>새 마스터 비밀번호 (10자 이상)<input type="password" id="n1" autocomplete="off"></label>
+      <label>한 번 더 입력<input type="password" id="n2" autocomplete="off"></label>
+      <p class="err" id="chgErr" role="alert"></p><button class="main">변경</button>
+    </form>
+  </div>
+</section>
+</main>
+<div id="toast" role="status" hidden></div>
+<script>
+'use strict';
+const KEY='cardVault.v1',BK='cardVault.backupAt';
+const $=id=>document.getElementById(id), ITER=600000, LOCK_MS=180000;
+let vault=null,ref=null,downloads=null,ready=false,lastUse=0,key=null,salt=null,cards=[],editing=null,lockT,toastT;
+const b64=u=>btoa(String.fromCharCode(...new Uint8Array(u)));
+const un64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function derive(pw,s){
+  const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw.normalize('NFC')),'PBKDF2',false,['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:s,iterations:ITER},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+}
+async function seal(k,s,data){
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  let raw=new TextEncoder().encode(JSON.stringify(data));
+  const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},k,raw));
+  let bin='';for(const b of ct)bin+=String.fromCharCode(b);
+  return JSON.stringify({app:'card-vault',v:1,salt:b64(s),iv:b64(iv),data:btoa(bin)});
+}
+async function unseal(k,o){return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:un64(o.iv)},k,un64(o.data))))}
+ // 저장소에는 암호문만 들어간다. 다른 기기에서 먼저 바꿨으면 덮어쓰지 않는다.
+async function put(text){
+  const now=await ref.get();
+  if(now.metadata?.fromCache)throw Error('offline');
+  const cur=now.exists?now.data().text:null;
+  if(cur!==vault){vault=cur;lock();toast('다른 창에서 내용이 바뀌었습니다. 다시 열어 주세요.');throw Error('stale')}
+  await ref.set({text});vault=text;
+}
+async function save(next){await put(await seal(key,salt,next));cards=next}
+// 되돌릴 수 없는 동작은 5초 안에 한 번 더 눌러야 실행한다.
+function twice(b,ask,fn){let t=0;const old=b.textContent;b.onclick=()=>{if(t){clearTimeout(t);t=0;b.textContent=old;fn()}else{b.textContent=ask;t=setTimeout(()=>{t=0;b.textContent=old},5000)}}}
+function toast(m,b){$('toast').replaceChildren(el('span',m),...(b?[b]:[]));$('toast').hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>$('toast').hidden=true,b?20000:4000)}
+function touch(){if(key){lastUse=Date.now();clearTimeout(lockT);lockT=setTimeout(lock,LOCK_MS)}}
+['click','keydown','input'].forEach(e=>document.addEventListener(e,touch));
+
+function lock(){
+  key=null;salt=null;cards=[];clearTimeout(lockT);closeEdit();$('list').replaceChildren();$('search').value='';
+  $('chgForm').reset();$('chgForm').hidden=true;$('app').hidden=true;$('lock').hidden=false;$('lockForm').reset();$('lockErr').textContent='';
+  const has=!!vault;$('lockForm').hidden=!ready;$('wipeAll').hidden=!has;
+  $('pw2Wrap').hidden=has;$('lockBtn').textContent=has?'열기':'보관함 만들기';
+  if(!ready)return;
+  $('lockInfo').textContent=has?'마스터 비밀번호를 입력하세요.':'처음 사용합니다. 10자 이상의 마스터 비밀번호를 정하세요. 잊으면 누구도 복구할 수 없으니 종이에 적어 따로 보관하세요.';
+}
+function open(){$('lock').hidden=true;$('lockForm').reset();$('app').hidden=false;render();touch()}
+$('lockForm').onsubmit=async e=>{
+  e.preventDefault();const p=$('pw').value,stored=vault;$('lockErr').textContent='';
+  if(!stored){
+    if(p.length<10)return $('lockErr').textContent='10자 이상으로 정해 주세요.';
+    if(p!==$('pw2').value)return $('lockErr').textContent='두 비밀번호가 서로 다릅니다.';
+  }
+  $('lockBtn').disabled=true;
+  try{
+    if(stored){const o=JSON.parse(stored),s=un64(o.salt),k=await derive(p,s);const c=await unseal(k,o);key=k;salt=s;cards=c}
+    else{salt=crypto.getRandomValues(new Uint8Array(16));key=await derive(p,salt);await save([])}
+    open();
+  }catch(x){key=null;$('lockErr').textContent=stored?'비밀번호가 맞지 않습니다.':'저장하지 못했습니다. 크롬에서 시크릿 모드가 아닌 창으로 열어 주세요.'}
+  $('lockBtn').disabled=false;
+};
+$('lockNow').onclick=lock;
+document.addEventListener('visibilitychange',()=>{if(!key)return;if(document.hidden)render();else if(Date.now()-lastUse>LOCK_MS)lock()});
+
+const fmt=n=>n.length===15?n.replace(/(\d{4})(\d{6})(\d{5})/,'$1-$2-$3'):n.replace(/(\d{4})(?=\d)/g,'$1-');
+const el=(t,txt,cls)=>{const x=document.createElement(t);if(txt!=null)x.textContent=txt;if(cls)x.className=cls;return x};
+const btn=(txt,fn,label)=>{const b=el('button',txt);b.type='button';b.onclick=fn;if(label)b.setAttribute('aria-label',label);return b};
+function expired(x){const m=/^(\d\d)\/(\d\d)$/.exec(x);return m&&new Date(2000+ +m[2],+m[1],1)<=new Date()}
+function render(){
+  const q=$('search').value.trim().toLowerCase(),L=$('list');L.replaceChildren();
+  const hit=cards.filter(c=>[c.name,c.issuer,c.memo].join(' ').toLowerCase().includes(q));
+  if(!hit.length)L.append(el('p',cards.length?'검색 결과가 없습니다.':'아직 카드가 없습니다. ‘카드 추가’를 눌러 첫 카드를 넣어 보세요.','panel'));
+  for(const c of hit){
+    const p=el('article',null,'panel'),h=el('div',null,'head'),t=el('div');
+    t.append(el('h2',c.name),el('span',c.issuer,'sub'));
+    const vals=[];let shown=false;
+    const show=btn('보기',()=>{shown=!shown;show.textContent=shown?'가리기':'보기';vals.forEach(f=>f())},c.name+' 정보 보기');
+    const r=el('div',null,'row');
+    r.append(show,btn('수정',()=>openEdit(c),c.name+' 수정'),(()=>{const d=btn('삭제',null,c.name+' 삭제');twice(d,'정말 삭제?',async()=>{try{await save(cards.filter(x=>x.id!==c.id));render()}catch(e){if(key)toast('삭제하지 못했습니다.')}});return d})());
+    h.append(t,r);p.append(h);
+    const line=(lab,val,mask,copy)=>{if(!val)return;const d=el('div',null,'line'),v=el('span',null,'val');const f=()=>v.textContent=shown?val:mask;f();vals.push(f);d.append(el('span',lab),v);if(copy)d.append(btn('복사',()=>clip(copy,lab),`${c.name} ${lab} 복사`));p.append(d)};
+    line('카드번호',fmt(c.number),'•••• '+c.number.slice(-4),c.number);
+    line('유효기간',c.exp+(expired(c.exp)?' (만료됨)':''),expired(c.exp)?'만료됨':'••/••',c.exp);
+    line('CVC',c.cvc,'•••',c.cvc);
+    line('메모',c.memo,c.memo);
+    L.append(p);
+  }
+  $('backupInfo').textContent='카드 정보는 이 기기에만 있습니다. 크롬의 사이트 데이터를 지우거나 폰을 바꾸면 사라지니, 카드를 바꿀 때마다 백업하세요. 백업 파일도 암호화되어 있습니다. 마지막 백업: '+(localStorage.getItem(BK)?new Date(+localStorage.getItem(BK)).toLocaleString('ko-KR'):'없음');
+}
+$('search').oninput=render;
+
+async function clip(v,lab){
+  try{await navigator.clipboard.writeText(v);toast(lab+' 복사됨',btn('복사 내용 지우기',async()=>{try{await navigator.clipboard.writeText(' ');toast('지웠습니다.')}catch(e){toast('지우지 못했습니다.')}}))}
+  catch(e){toast('복사하지 못했습니다. ‘보기’를 눌러 확인하세요.')}
+}
+
+function openEdit(c){editing=c||null;$('editTitle').textContent=c?'카드 수정':'카드 추가';
+  $('fName').value=c?.name||'';$('fIssuer').value=c?.issuer||'';$('fNumber').value=c?fmt(c.number):'';$('fExp').value=c?.exp||'';$('fCvc').value=c?.cvc||'';$('fMemo').value=c?.memo||'';
+  $('editErr').textContent='';$('edit').hidden=false;$('edit').scrollIntoView({block:'center'});$('fName').focus()}
+function closeEdit(){warned='';editing=null;$('edit').reset();$('edit').hidden=true}
+$('add').onclick=()=>openEdit();$('cancel').onclick=closeEdit;
+$('fNumber').onblur=()=>$('fNumber').value=fmt($('fNumber').value.replace(/\D/g,''));
+$('fExp').oninput=e=>{let d=$('fExp').value.replace(/\D/g,'').slice(0,4);$('fExp').value=d.length>2?d.slice(0,2)+'/'+d.slice(2):d};
+let warned='';
+const luhn=n=>[...n].reverse().reduce((s,d,i)=>{d=+d;if(i%2){d*=2;if(d>9)d-=9}return s+d},0)%10===0;
+$('edit').onsubmit=async e=>{
+  e.preventDefault();const g=i=>$(i).value.trim(),err=m=>$('editErr').textContent=m;
+  const c={id:editing?.id||crypto.randomUUID(),name:g('fName')||g('fIssuer'),issuer:g('fIssuer'),number:g('fNumber').replace(/\D/g,''),exp:g('fExp'),cvc:g('fCvc'),memo:g('fMemo')};
+  if(!c.name)return err('카드 이름이나 카드사를 적어 주세요.');
+  if(c.number.length<14||c.number.length>19)return err('카드번호 자릿수를 확인해 주세요.');
+  if(c.exp&&!/^(0[1-9]|1[0-2])\/\d\d$/.test(c.exp))return err('유효기간은 월/년 순서로 적어 주세요. 예: 08/29');
+  if(c.cvc&&!/^\d{3,4}$/.test(c.cvc))return err('CVC는 숫자 3~4자리입니다.');
+  if(!luhn(c.number)&&warned!==c.number){warned=c.number;return err('카드번호에 오타가 있는 것 같습니다. 맞다면 저장을 한 번 더 누르세요.')}
+  try{await save(editing?cards.map(x=>x.id===c.id?c:x):[...cards,c]);closeEdit();$('search').value='';render();toast('저장했습니다.')}
+  catch(x){if(key)err('저장하지 못했습니다.')}
+};
+
+$('backup').onclick=async()=>{
+  const d=new Date(),z=n=>String(n).padStart(2,'0');
+  try{await downloads.save({filename:`card-vault-backup-${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}.json`,data:new Blob([vault],{type:'application/json'})});localStorage.setItem(BK,Date.now());render();toast('백업 파일을 다운로드 폴더에 저장합니다.')}
+  catch(e){toast('백업 파일을 저장하지 않았습니다.')}
+};
+let incoming=null;
+async function restore(){try{await put(incoming);incoming=null;lock();toast('불러왔습니다. 백업할 때 쓰던 비밀번호로 여세요.')}catch(e){$('lockErr').textContent='불러오지 못했습니다.'}}
+$('restore').onclick=()=>$('file').click();
+$('file').onchange=async()=>{
+  const f=$('file').files[0];$('file').value='';if(!f)return;$('lockErr').textContent='';
+  try{
+    const t=await f.text(),o=JSON.parse(t);
+    if(o.app!=='card-vault'||un64(o.salt).length!==16||un64(o.iv).length!==12||!un64(o.data).length)throw 0;
+    incoming=t;
+    if(vault)toast('현재 내용이 백업 내용으로 바뀝니다.',btn('바꾸기',restore));else await restore();
+  }catch(e){$('lockErr').textContent='이 보관함의 백업 파일이 아닙니다.'}
+};
+twice($('wipeAll'),'모든 카드가 지워집니다. 한 번 더 누르면 실행',async()=>{try{await ref.delete();vault=null;lock()}catch(e){$('lockErr').textContent='지우지 못했습니다.'}});
+$('chg').onclick=()=>$('chgForm').hidden=!$('chgForm').hidden;
+$('chgForm').onsubmit=async e=>{
+  e.preventDefault();const p=$('n1').value;
+  if(p.length<10)return $('chgErr').textContent='10자 이상으로 정해 주세요.';
+  if(p!==$('n2').value)return $('chgErr').textContent='두 비밀번호가 서로 다릅니다.';
+  try{const s=crypto.getRandomValues(new Uint8Array(16)),k=await derive(p,s);if(!key)return;
+    await put(await seal(k,s,cards));key=k;salt=s;$('chgForm').reset();$('chgForm').hidden=true;$('chgErr').textContent='';toast('변경했습니다. 새로 백업해 두세요.')}
+  catch(x){$('chgErr').textContent='변경하지 못했습니다.'}
+};
+// 이 기기의 브라우저에만 저장한다. 저장되는 값은 암호문뿐이다.
+const local=()=>localStorage.getItem(KEY);
+ref={get:async()=>{const text=local();return{exists:!!text,data:()=>({text})}},set:async d=>localStorage.setItem(KEY,d.text),delete:async()=>localStorage.removeItem(KEY)};
+downloads={save:async({filename,data})=>{const a=el('a');a.href=URL.createObjectURL(data);a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)}};
+addEventListener('storage',e=>{if(e.key===KEY||e.key===null){vault=local();lock()}});
+vault=local();ready=true;lock();
+navigator.storage?.persist?.().catch(()=>{});
+navigator.serviceWorker?.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
